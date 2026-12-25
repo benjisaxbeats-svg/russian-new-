@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Russian Quest</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#6c4cf1">
+<style>
+:root{--bg:#f6f4ff;--card:#fff;--tx:#1f1b33;--mut:#6b6684;--ac:#6c4cf1;--ok:#178a55;--no:#c93434;--ln:#e3dff5}
+@media(prefers-color-scheme:dark){:root{--bg:#14121f;--card:#1f1c30;--tx:#f1effa;--mut:#a9a4c4;--ac:#9d85ff;--ok:#4fd294;--no:#ff7b7b;--ln:#342f4e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px}
+h1{font-size:22px;margin:0 0 8px}
+button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:10px 14px;cursor:pointer}
+button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.row.fill>button{flex:1}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:18px;padding:18px;text-align:center;margin:10px 0}
+.pic{font-size:72px;display:inline-block;animation:bob 1.4s ease-in-out infinite}
+.ru{font-size:30px;font-weight:700}
+.mut{color:var(--mut);font-size:14px}
+.opts{display:grid;gap:8px;margin:10px 0}
+.opts .ok{border-color:var(--ok);color:var(--ok);font-weight:700}
+.opts .no{border-color:var(--no);color:var(--no);animation:shake .35s}
+canvas{display:block;margin:auto;width:100%;max-width:320px;aspect-ratio:1;background:var(--card);border:1px solid var(--ln);border-radius:18px;touch-action:none}
+.bar{height:8px;background:var(--ln);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ac);transition:width .4s}
+.fx{position:fixed;top:40%;font-size:22px;pointer-events:none;animation:fly 1s ease-out forwards}
+@keyframes bob{50%{transform:translateY(-10px) rotate(4deg)}}
+@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+@keyframes fly{to{transform:translateY(180px) rotate(360deg);opacity:0}}
+.bear{font-size:56px;display:inline-block;animation:bob 1.6s ease-in-out infinite}
+.say{background:var(--card);border:3px solid var(--ac);border-radius:22px;padding:10px 14px;flex:1;font-weight:700}
+.hello{display:flex;align-items:center;gap:10px}
+.sky{display:flex;justify-content:space-around;flex-wrap:wrap;gap:12px;padding:16px 0}
+.balloon{width:92px;height:112px;border:0;border-radius:50% 50% 46% 46%;font-size:36px;font-weight:800;padding:0;color:#20163a;animation:bob 2s ease-in-out infinite}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tiles button{height:96px;font-size:34px;font-weight:800;border:3px solid var(--ln)}
+.tiles button.ok{border-color:var(--ok)}
+.abc{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:8px}
+.abc button{font-size:28px;font-weight:800}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>🪆 Russian Quest</h1>
+<div id="stats" class="mut"></div>
+<div class="bar"><i id="xpbar"></i></div>
+<nav id="nav" class="row"></nav>
+<div id="sub" class="row"></div>
+<div id="view" aria-live="polite"></div>
+</main>
+<script>
+// Format: russian|sound|english|picture
+const list = s => s.trim().split("\n").map(l => { const [ru,ph,en,pic] = l.split("|"); return {ru,ph,en,pic:pic||""}; });
+const WORDS = {
+Animals: list(`кот|kot|cat (male)|🐱
+кошка|KOSH-kah|cat|🐈
+собака|sah-BAH-kah|dog|🐶
+лиса|lee-SAH|fox|🦊
+медведь|myed-VYET'|bear|🐻
+птица|PTEE-tsah|bird|🐦`),
+Food: list(`яблоко|YAH-blah-kah|apple|🍎
+хлеб|khlyep|bread|🍞
+сыр|syr|cheese|🧀
+суп|soop|soup|🍲
+чай|chai|tea|🍵
+вода|vah-DAH|water|💧`),
+Home: list(`дом|dom|house|🏠
+стол|stol|table|🍽️
+стул|stool|chair|🪑
+окно|ahk-NO|window|🪟
+кровать|krah-VAHT'|bed|🛏️
+книга|KNEE-gah|book|📖`),
+Numbers: list(`один|ah-DEEN|one|1️⃣
+два|dvah|two|2️⃣
+три|tree|three|3️⃣
+четыре|chi-TY-ri|four|4️⃣
+пять|pyaht'|five|5️⃣
+шесть|shest'|six|6️⃣
+семь|syem'|seven|7️⃣
+восемь|VO-syem'|eight|8️⃣
+девять|DYEV-yat'|nine|9️⃣
+десять|DYES-yat'|ten|🔟`),
+Greetings: list(`привет|pree-VYET|hi|👋
+здравствуйте|ZDRAST-vooy-tyeh|hello (formal)|🤝
+спасибо|spah-SEE-bah|thank you|🙏
+пожалуйста|pah-ZHAL-stah|please / you're welcome|😊
+до свидания|da svee-DAHN-ya|goodbye|🚪`)
+};
+const GRAMMAR = {
+Pronouns: list(`я|ya|I
+ты|ty|you (informal)
+он|on|he
+она|ah-NAH|she
+мы|my|we
+вы|vy|you (formal or plural)
+они|ah-NEE|they`),
+Present: list(`я читаю|ya chi-TAH-yu|I read
+ты читаешь|ty chi-TAH-yesh|you read
+он читает|on chi-TAH-yet|he reads
+мы читаем|my chi-TAH-yem|we read
+вы читаете|vy chi-TAH-ye-tye|you all read
+они читают|ah-NEE chi-TAH-yut|they read`),
+Past: list(`он читал|on chi-TAHL|he was reading
+она читала|ah-NAH chi-TAH-lah|she was reading
+они читали|ah-NEE chi-TAH-lee|they were reading`),
+Future: list(`я буду читать|ya BOO-doo chi-TAHT'|I will read
+ты будешь читать|ty BOO-desh chi-TAHT'|you will read
+он будет читать|on BOO-dyet chi-TAHT'|he will read
+мы будем читать|my BOO-dyem chi-TAHT'|we will read
+вы будете читать|vy BOO-dye-tye chi-TAHT'|you all will read
+они будут читать|ah-NEE BOO-doot chi-TAHT'|they will read`),
+Conjunctions: list(`и|ee|and
+но|no|but
+или|EE-lee|or
+потому что|pah-tah-MOO shtah|because`),
+Cases: list(`Это книга|EH-tah KNEE-gah|Nominative (subject): This is a book
+Нет книги|nyet KNEE-gee|Genitive (of, none): There is no book
+Рад книге|raht KNEE-gye|Dative (to): Glad about the book
+Читаю книгу|chi-TAH-yu KNEE-goo|Accusative (object): I read a book
+С книгой|s KNEE-gai|Instrumental (with): With a book
+О книге|ah KNEE-gye|Prepositional (about): About a book`),
+Adjectives: list(`новый дом|NO-vy dom|new house (masculine)
+новая книга|NO-vah-ya KNEE-gah|new book (feminine)
+новое окно|NO-vah-ye ahk-NO|new window (neuter)
+новые столы|NO-vy-ye stah-LY|new tables (plural)`),
+Prepositions: list(`в доме|v DO-mye|in the house
+на столе|na stah-LYE|on the table
+с другом|s DROO-gam|with a friend
+к окну|k ahk-NOO|toward the window`)
+};
+const LETTERS = "А:a in father,Б:b,В:v,Г:g in go,Д:d,Е:ye,Ё:yo,Ж:s in measure,З:z,И:ee,Й:y in boy,К:k,Л:l,М:m,Н:n,О:o,П:p,Р:rolled r,С:s,Т:t,У:oo,Ф:f,Х:ch in loch,Ц:ts,Ч:ch,Ш:sh,Щ:soft long sh,Ъ:hard sign (no sound),Ы:i in bit but further back,Ь:soft sign (no sound),Э:e in met,Ю:yu,Я:ya".split(",").map(x => x.split(":"));
+
+const ALL = {...WORDS, ...GRAMMAR};
+const EVERY = Object.values(ALL).flat();
+const DAY = 864e5, GAPS = [0,1,3,7];
+const $ = id => document.getElementById(id);
+const today = () => new Date().toDateString();
+let S = {xp:0, streak:0, last:"", boxes:{}};
+try { S = {...S, ...JSON.parse(localStorage.getItem("russianQuest") || "{}")}; } catch(e) {}
+const save = () => { try { localStorage.setItem("russianQuest", JSON.stringify(S)); } catch(e) {} };
+const alive = () => S.last === today() || S.last === new Date(Date.now() - DAY).toDateString();
+
+function practised() {
+  if (S.last !== today()) { S.streak = alive() ? S.streak + 1 : 1; S.last = today(); }
+}
+function stats() {
+  const st = alive() ? S.streak : 0;
+  const badges = [[3,"🥉"],[7,"🥈"],[14,"🥇"]].filter(b => st >= b[0]).map(b => b[1]).join("");
+  const done = EVERY.filter(w => (S.boxes[w.ru] || {}).box === 3).length;
+  $("stats").textContent = `⭐ ${S.xp} XP · 🔥 ${st} day streak ${badges} · 🏆 ${done}/${EVERY.length} mastered`;
+  $("xpbar").style.width = (S.xp % 100) + "%";
+}
+function speak(text) {
+  if (!("speechSynthesis" in window)) return alert("This browser cannot read words aloud.");
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ru-RU"; u.rate = .8;
+  const v = speechSynthesis.getVoices().find(v => v.lang.startsWith("ru"));
+  if (v) u.voice = v;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function party() {
+  for (let i = 0; i < 14; i++) {
+    const s = document.createElement("span");
+    s.className = "fx"; s.textContent = ["🎉","⭐","✨"][i % 3];
+    s.style.left = Math.random() * 90 + "%";
+    document.body.appendChild(s); setTimeout(() => s.remove(), 1000);
+  }
+}
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function btn(text, fn, cls) { const b = el("button", text, cls); b.onclick = fn; return b; }
+function buttons(box, names, active, pick) {
+  box.replaceChildren(...names.map(n => btn(n, () => pick(n), n === active ? "on" : "")));
+}
+const shuffle = a => a.map(v => [Math.random(), v]).sort((x,y) => x[0] - y[0]).map(v => v[1]);
+
+function grade(word, right) {
+  const b = S.boxes[word.ru] || {box:0};
+  b.box = right ? Math.min(b.box + 1, 3) : 0;
+  b.due = Date.now() + GAPS[b.box] * DAY;
+  S.boxes[word.ru] = b;
+  if (right) S.xp += 10;
+  practised(); save(); stats();
+}
+function flashcard(w, hidden) {
+  const c = el("div", "", "card");
+  if (w.pic) c.append(el("div", w.pic, "pic"));
+  c.append(el("div", w.ru, "ru"));
+  const back = el("div");
+  back.append(el("div", w.ph, "mut"), el("div", w.en));
+  back.hidden = !!hidden;
+  c.append(back, btn("🔊 Listen", () => speak(w.ru)));
+  if (hidden) { const r = btn("Show answer", () => { back.hidden = false; r.remove(); }); c.append(" ", r); }
+  return c;
+}
+
+let tab = "ABC Play", group = "Animals", mode = "Cards", index = 0, letter = 0;
+
+function render() {
+  buttons($("nav"), ["ABC Play","Read","Verbs","Words","Grammar","Review","Letters"], tab, n => {
+    tab = n; index = 0; mode = "Cards"; vpick = -1;
+    if (n === "Words") group = "Animals";
+    if (n === "Grammar") group = "Pronouns";
+    render();
+  });
+  $("sub").replaceChildren(); $("view").replaceChildren(); stats();
+  clearInterval(tick);
+  if (tab === "ABC Play") return abcHome();
+  if (tab === "Read") return reading();
+  if (tab === "Verbs") return verbs();
+  if (tab === "Review") return review();
+  if (tab === "Letters") return trace();
+  buttons($("sub"), Object.keys(tab === "Words" ? WORDS : GRAMMAR), group, n => { group = n; index = 0; render(); });
+  const modes = el("div", "", "row fill");
+  buttons(modes, ["Cards","Quiz"], mode, n => { mode = n; render(); });
+  $("view").append(modes);
+  if (mode === "Quiz") return quiz();
+  const items = ALL[group];
+  const move = d => { index = (index + d + items.length) % items.length; render(); };
+  const row = el("div", "", "row fill");
+  row.append(btn("← Back", () => move(-1)), btn("Next →", () => move(1)));
+  $("view").append(flashcard(items[index]), el("div", `${index + 1} of ${items.length}`, "mut"), row);
+}
+
+function quiz(items = ALL[group], next = render) {
+  const answer = items[Math.floor(Math.random() * items.length)];
+  const c = el("div", "", "card");
+  if (answer.pic) c.append(el("div", answer.pic, "pic"));
+  c.append(el("div", "Which is: " + answer.en + "?"));
+  const opts = el("div", "", "opts");
+  const choices = shuffle([answer, ...shuffle(items.filter(w => w !== answer)).slice(0,2)]);
+  choices.forEach(w => {
+    const b = btn(w.ru, () => {
+      [...opts.children].forEach((x,i) => { x.disabled = true; if (choices[i] === answer) x.classList.add("ok"); });
+      const right = w === answer;
+      if (right) party(); else b.classList.add("no");
+      grade(answer, right); speak(answer.ru);
+      c.append(el("div", (right ? "Correct! " : "Not quite. ") + answer.ru + " = " + answer.ph, "mut"));
+      c.append(btn("Next question →", next));
+    });
+    opts.append(b);
+  });
+  c.append(opts); $("view").append(c);
+}
+
+function review() {
+  const seen = EVERY.filter(w => S.boxes[w.ru] && S.boxes[w.ru].due <= Date.now());
+  const fresh = EVERY.filter(w => !S.boxes[w.ru]);
+  if (S.newDay !== today()) { S.newDay = today(); S.newCount = 0; }
+  const due = [...seen, ...fresh.slice(0, Math.max(0, 10 - S.newCount))];
+  if (!due.length) return $("view").append(el("div", "✅ All caught up. Come back tomorrow!", "card"));
+  const w = due[0];
+  const answer = right => {
+    if (!S.boxes[w.ru]) S.newCount++;
+    grade(w, right); if (right) party(); render();
+  };
+  const row = el("div", "", "row fill");
+  row.append(btn("❌ Missed it", () => answer(false)), btn("✅ Got it", () => answer(true)));
+  $("view").append(el("div", `${due.length} due now. Missed words come straight back.`, "mut"), flashcard(w, true), row);
+}
+
+function trace() {
+  const [L, sound] = LETTERS[letter];
+  const info = el("div", `Trace ${L} ${L.toLowerCase()} · sounds like: ${sound}`, "card");
+  const cv = el("canvas"); cv.width = cv.height = 320;
+  const x = cv.getContext("2d");
+  const clear = () => {
+    x.clearRect(0,0,320,320);
+    x.font = "240px serif"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillStyle = "rgba(130,130,160,.35)"; x.fillText(L, 160, 170);
+  };
+  let down = false;
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 320 / r.width, (e.clientY - r.top) * 320 / r.height]; };
+  cv.onpointerdown = e => { down = true; cv.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pos(e)); };
+  cv.onpointermove = e => { if (!down) return; x.lineTo(...pos(e)); x.strokeStyle = "#7b5cff"; x.lineWidth = 12; x.lineCap = x.lineJoin = "round"; x.stroke(); };
+  cv.onpointerup = cv.onpointercancel = () => down = false;
+  const move = d => { letter = (letter + d + LETTERS.length) % LETTERS.length; render(); };
+  const row = el("div", "", "row fill");
+  row.append(btn("←", () => move(-1)), btn("Clear", clear), btn("🔊", () => speak(L)), btn("→", () => move(1)));
+  $("view").append(info, cv, row);
+  clear();
+}
+// letter|sound|word|picture; each level mixes familiar and new shapes
+const GROUPS = [
+"А|ah|арбуз|🍉,Б|b|банан|🍌,Д|d|дом|🏠,Ж|zh|жук|🐞,Я|ya|яблоко|🍎",
+"М|m|мяч|⚽,Г|g|гриб|🍄,П|p|пингвин|🐧,Ф|f|флаг|🚩,Ю|yu|юла|🌀",
+"К|k|кот|🐱,Л|l|лев|🦁,И|ee|игрушка|🧸,Ц|ts|цветок|🌸,Ш|sh|шар|🎈",
+"О|oh|облако|☁️,З|z|зебра|🦓,Ч|ch|чай|🍵,Э|eh|экран|📺,Щ|soft sh|щётка|🪥",
+"Т|t|торт|🎂,В|v|волк|🐺,Н|n|нос|👃,Р|rolled r|рыба|🐟,С|s|слон|🐘",
+"Е|ye|ель|🌲,Ё|yo|ёж|🦔,У|oo|утка|🦆,Х|kh|хлеб|🍞,Й|y|йогурт|🥛",
+"Ы|ih (in сыр)|сыр|🧀,Ъ|hard sign: no sound|объявление|📢,Ь|soft sign: no sound|конь|🐴"
+].map(g => g.split(",").map(x => { const [L,sound,word,pic] = x.split("|"); return {L,sound,word,pic}; }));
+let level = 0, tick;
+const abc = () => S.abc || (S.abc = {stars:{}, best:{}, open:0});
+const say = t => { if ("speechSynthesis" in window) speak(t); };
+
+function bear(text) {
+  const d = el("div", "", "hello"), b = el("div", text, "say");
+  d.append(el("div", "🐻", "bear"), b);
+  return [d, b];
+}
+function abcHome() {
+  const a = abc(), v = $("view");
+  v.replaceChildren(bear("Hi! Meet the letters, then play!")[0]);
+  const levels = el("div", "", "row");
+  GROUPS.forEach((g, i) => {
+    const got = (a.stars["pop" + i] || 0) + (a.stars["match" + i] || 0);
+    const b = btn(i > a.open ? "🔒 " + (i + 1) : `Level ${i + 1} ⭐${got}/6`, () => { level = i; abcHome(); }, i === level ? "on" : "");
+    b.disabled = i > a.open; levels.append(b);
+  });
+  const letters = el("div", "", "abc"), show = el("div", "Tap a letter", "card");
+  GROUPS[level].forEach(c => letters.append(btn(c.L + c.L.toLowerCase(), () => {
+    show.replaceChildren(el("div", c.pic, "pic"), el("div", c.L + " · " + c.word, "ru"), el("div", "sound: " + c.sound, "mut"));
+    say(c.word);
+  })));
+  const games = el("div", "", "row fill");
+  const best = k => a.best[k + level] ? ` (best ${a.best[k + level]}s)` : "";
+  games.append(btn("🎈 Pop" + best("pop"), popGame), btn("🧠 Match" + best("match"), matchGame));
+  v.append(levels, letters, show, games);
+}
+function timer() {
+  clearInterval(tick);
+  const start = Date.now(), t = el("div", "⏱ 0s", "mut");
+  tick = setInterval(() => t.textContent = "⏱ " + Math.round((Date.now() - start) / 1000) + "s", 500);
+  return [t, () => { clearInterval(tick); return Math.max(1, Math.round((Date.now() - start) / 1000)); }];
+}
+function win(game, secs, misses) {
+  const a = abc(), k = game + level, stars = misses === 0 ? 3 : misses <= 3 ? 2 : 1;
+  const record = !a.best[k] || secs < a.best[k];
+  if (record) a.best[k] = secs;
+  a.stars[k] = Math.max(a.stars[k] || 0, stars);
+  a.open = Math.max(a.open, Math.min(level + 1, GROUPS.length - 1));
+  S.xp += stars * 10; practised(); save(); stats(); party();
+  const c = el("div", "", "card"), row = el("div", "", "row fill");
+  c.append(el("div", "🐻", "bear"), el("div", "⭐".repeat(stars), "ru"), el("div", `${secs} seconds${record ? " · new best time!" : ""}`));
+  row.append(btn("Play again", game === "pop" ? popGame : matchGame), btn("Letters & levels", abcHome));
+  c.append(row); $("view").replaceChildren(c);
+}
+function popGame() {
+  const set = GROUPS[level], queue = shuffle(set);
+  let n = 0, misses = 0;
+  const [clock, stop] = timer(), [top, words] = bear(""), sky = el("div", "", "sky");
+  const ask = () => `Find the missing letter: ${queue[n].word.replace(new RegExp(queue[n].L, "i"), "_")} ${queue[n].pic} (${queue[n].sound})`;
+  const round = () => {
+    words.textContent = ask(); say(queue[n].word);
+    sky.replaceChildren(...shuffle(set).map((c, i) => {
+      const b = btn(c.L + c.L.toLowerCase(), () => {
+        if (c !== queue[n]) { misses++; words.textContent = `That is “${c.sound}”. ${ask()}`; b.disabled = true; b.style.opacity = .3; return; }
+        party();
+        if (++n === queue.length) win("pop", stop(), misses); else round();
+      }, "balloon");
+      b.style.background = ["#ff8fab","#ffd166","#7bdff2","#b2f7a0","#cdb4ff"][i % 5];
+      b.style.animationDelay = -i * .4 + "s";
+      return b;
+    }));
+  };
+  $("view").replaceChildren(top, clock, sky, btn("🔊 Hear the word", () => say(queue[n].word)), " ", btn("Stop", () => { stop(); abcHome(); }));
+  round();
+}
+function matchGame() {
+  const cards = shuffle(GROUPS[level].flatMap(c => [{c, face:c.L}, {c, face:c.pic}]));
+  let first = null, busy = false, found = 0, misses = 0;
+  const [clock, stop] = timer(), grid = el("div", "", "tiles");
+  cards.forEach(card => {
+    const b = btn("❓", () => {
+      if (busy || b.textContent !== "❓") return;
+      b.textContent = card.face; say(card.c.word);
+      if (!first) { first = {b, card}; return; }
+      const a = first; first = null;
+      if (a.card.c === card.c) {
+        a.b.classList.add("ok"); b.classList.add("ok");
+        if (++found === GROUPS[level].length) { busy = true; setTimeout(() => { if (grid.isConnected) win("match", stop(), Math.max(0, misses - 3)); }, 700); }
+      } else {
+        misses++; busy = true;
+        setTimeout(() => { a.b.textContent = b.textContent = "❓"; busy = false; }, 1100);
+      }
+    });
+    grid.append(b);
+  });
+  $("view").replaceChildren(bear("Match each letter with its picture!")[0], clock, grid, btn("Stop", () => { stop(); abcHome(); }));
+}
+const VERBS = `читать|chi-TAHT'|to read|читаю|читаешь|читает|читаем|читаете|читают|читал|читала|читали
+писать|pee-SAHT'|to write|пишу|пишешь|пишет|пишем|пишете|пишут|писал|писала|писали
+говорить|gah-vah-REET'|to speak|говорю|говоришь|говорит|говорим|говорите|говорят|говорил|говорила|говорили
+слушать|SLOO-shaht'|to listen|слушаю|слушаешь|слушает|слушаем|слушаете|слушают|слушал|слушала|слушали
+смотреть|smah-TRYET'|to watch|смотрю|смотришь|смотрит|смотрим|смотрите|смотрят|смотрел|смотрела|смотрели
+видеть|VEE-dyet'|to see|вижу|видишь|видит|видим|видите|видят|видел|видела|видели
+знать|znaht'|to know|знаю|знаешь|знает|знаем|знаете|знают|знал|знала|знали
+думать|DOO-maht'|to think|думаю|думаешь|думает|думаем|думаете|думают|думал|думала|думали
+понимать|pah-nee-MAHT'|to understand|понимаю|понимаешь|понимает|понимаем|понимаете|понимают|понимал|понимала|понимали
+делать|DYE-laht'|to do, make|делаю|делаешь|делает|делаем|делаете|делают|делал|делала|делали
+работать|rah-BO-taht'|to work|работаю|работаешь|работает|работаем|работаете|работают|работал|работала|работали
+играть|ee-GRAHT'|to play|играю|играешь|играет|играем|играете|играют|играл|играла|играли
+гулять|goo-LYAHT'|to take a walk|гуляю|гуляешь|гуляет|гуляем|гуляете|гуляют|гулял|гуляла|гуляли
+отдыхать|aht-dy-HAHT'|to rest|отдыхаю|отдыхаешь|отдыхает|отдыхаем|отдыхаете|отдыхают|отдыхал|отдыхала|отдыхали
+спать|spaht'|to sleep|сплю|спишь|спит|спим|спите|спят|спал|спала|спали
+есть|yest'|to eat|ем|ешь|ест|едим|едите|едят|ел|ела|ели
+пить|peet'|to drink|пью|пьёшь|пьёт|пьём|пьёте|пьют|пил|пила|пили
+готовить|gah-TO-veet'|to cook|готовлю|готовишь|готовит|готовим|готовите|готовят|готовил|готовила|готовили
+идти|eet-TEE|to go (on foot)|иду|идёшь|идёт|идём|идёте|идут|шёл|шла|шли
+ехать|YE-haht'|to go (by vehicle)|еду|едешь|едет|едем|едете|едут|ехал|ехала|ехали
+бежать|bye-ZHAHT'|to run|бегу|бежишь|бежит|бежим|бежите|бегут|бежал|бежала|бежали
+плавать|PLAH-vaht'|to swim|плаваю|плаваешь|плавает|плаваем|плаваете|плавают|плавал|плавала|плавали
+летать|lye-TAHT'|to fly|летаю|летаешь|летает|летаем|летаете|летают|летал|летала|летали
+стоять|stah-YAHT'|to stand|стою|стоишь|стоит|стоим|стоите|стоят|стоял|стояла|стояли
+сидеть|see-DYET'|to sit|сижу|сидишь|сидит|сидим|сидите|сидят|сидел|сидела|сидели
+лежать|lye-ZHAHT'|to lie down|лежу|лежишь|лежит|лежим|лежите|лежат|лежал|лежала|лежали
+жить|zhyt'|to live|живу|живёшь|живёт|живём|живёте|живут|жил|жила|жили
+любить|lyoo-BEET'|to love|люблю|любишь|любит|любим|любите|любят|любил|любила|любили
+хотеть|hah-TYET'|to want|хочу|хочешь|хочет|хотим|хотите|хотят|хотел|хотела|хотели
+мочь|moch'|to be able, can|могу|можешь|может|можем|можете|могут|мог|могла|могли
+учить|oo-CHEET'|to learn, teach|учу|учишь|учит|учим|учите|учат|учил|учила|учили
+спрашивать|SPRAH-shy-vaht'|to ask|спрашиваю|спрашиваешь|спрашивает|спрашиваем|спрашиваете|спрашивают|спрашивал|спрашивала|спрашивали
+отвечать|aht-vye-CHAHT'|to answer|отвечаю|отвечаешь|отвечает|отвечаем|отвечаете|отвечают|отвечал|отвечала|отвечали
+покупать|pah-koo-PAHT'|to buy|покупаю|покупаешь|покупает|покупаем|покупаете|покупают|покупал|покупала|покупали
+открывать|aht-kry-VAHT'|to open|открываю|открываешь|открывает|открываем|открываете|открывают|открывал|открывала|открывали
+закрывать|zah-kry-VAHT'|to close|закрываю|закрываешь|закрывает|закрываем|закрываете|закрывают|закрывал|закрывала|закрывали
+помогать|pah-mah-GAHT'|to help|помогаю|помогаешь|помогает|помогаем|помогаете|помогают|помогал|помогала|помогали
+петь|pyet'|to sing|пою|поёшь|поёт|поём|поёте|поют|пел|пела|пели
+танцевать|tahn-tse-VAHT'|to dance|танцую|танцуешь|танцует|танцуем|танцуете|танцуют|танцевал|танцевала|танцевали
+рисовать|ree-sah-VAHT'|to draw|рисую|рисуешь|рисует|рисуем|рисуете|рисуют|рисовал|рисовала|рисовали
+ждать|zhdaht'|to wait|жду|ждёшь|ждёт|ждём|ждёте|ждут|ждал|ждала|ждали
+давать|dah-VAHT'|to give|даю|даёшь|даёт|даём|даёте|дают|давал|давала|давали
+брать|braht'|to take|беру|берёшь|берёт|берём|берёте|берут|брал|брала|брали`.split("\n").map(l => { const [ru,ph,en,...f] = l.split("|"); return {ru,ph,en,pic:"",f}; });
+const READING = {"Easy": list(`Это кот.|EH-tah kot|This is a cat.
+Это дом.|EH-tah dom|This is a house.
+Тут мама.|toot MAH-mah|Mom is here.
+Там папа.|tahm PAH-pah|Dad is over there.
+Кот спит.|kot speet|The cat is sleeping.
+Я ем суп.|ya yem soop|I am eating soup.
+Я пью чай.|ya pyoo chai|I am drinking tea.
+Это мой стол.|EH-tah moy stol|This is my table.
+Где книга?|gdye KNEE-gah|Where is the book?
+Вот вода.|vot vah-DAH|Here is water.`),"Medium": list(`Собака бежит домой.|sah-BAH-kah bye-ZHYT dah-MOY|The dog is running home.
+Кошка сидит на стуле.|KOSH-kah see-DEET na STOO-lye|The cat is sitting on the chair.
+Мой друг читает книгу.|moy drook chi-TAH-yet KNEE-goo|My friend is reading a book.
+Мы идём в парк.|my ee-DYOM f park|We are walking to the park.
+Она любит яблоки.|ah-NAH LYOO-beet YAH-blah-kee|She loves apples.
+Я хочу пить.|ya hah-CHOO peet'|I am thirsty.
+Они играют в мяч.|ah-NEE ee-GRAH-yoot v myach|They are playing ball.
+Ты говоришь по-русски?|ty gah-vah-REESH pah ROOS-kee|Do you speak Russian?
+Мама готовит обед.|MAH-mah gah-TO-veet ah-BYET|Mom is cooking lunch.
+Я учу русский язык.|ya oo-CHOO ROOS-keey ya-ZYK|I am learning Russian.`),"Stories": list(`Это Миша. Миша — медведь. Он любит мёд.|EH-tah MEE-shah. MEE-shah myed-VYET'. on LYOO-beet myot|This is Misha. Misha is a bear. He loves honey.
+У меня есть кот. Он маленький. Он много спит.|oo mee-NYA yest' kot. on MAH-lyen-keey. on MNO-gah speet|I have a cat. He is small. He sleeps a lot.
+Утром я пью чай. Потом я иду на работу.|OOT-rahm ya pyoo chai. pah-TOM ya ee-DOO na rah-BO-too|In the morning I drink tea. Then I walk to work.
+Сегодня холодно. Мы сидим дома и читаем.|see-VOD-nya HO-lahd-nah. my see-DEEM DO-mah ee chi-TAH-yem|Today it is cold. We are sitting at home and reading.
+Аня рисует дом. В доме большое окно.|AH-nya ree-SOO-yet dom. v DO-mye bahl-SHO-ye ahk-NO|Anya is drawing a house. The house has a big window.`)};
+let vpick = -1, rlevel = "Easy", rindex = 0;
+
+function verbs() {
+  const v = $("view");
+  if (vpick < 0) {
+    const g = el("div", "", "opts");
+    VERBS.forEach((w, i) => g.append(btn(`${w.ru} · ${w.en}`, () => { vpick = i; render(); window.scrollTo(0, 0); })));
+    v.append(btn("🎯 Verb quiz", () => { $("view").replaceChildren(btn("← All verbs", render)); quiz(VERBS, verbQuiz); }, "on"), el("p", VERBS.length + " verbs. Tap one.", "mut"), g);
+    return;
+  }
+  const w = VERBS[vpick], c = flashcard(w), row = el("div", "", "row fill");
+  const line = (label, text) => c.append(btn(`${label} ${text}  🔊`, () => speak(label + " " + text)));
+  const head = t => c.append(el("p", t, "mut"));
+  head("Present (now)");
+  ["я","ты","он","мы","вы","они"].forEach((p, i) => line(p, w.f[i]));
+  head("Past");
+  ["он","она","они"].forEach((p, i) => line(p, w.f[6 + i]));
+  c.querySelectorAll("button").forEach(b => b.style.margin = "3px");
+  row.append(btn("← All verbs", () => { vpick = -1; render(); }), btn("Next verb →", () => { vpick = (vpick + 1) % VERBS.length; render(); }));
+  v.append(c, row);
+}
+function verbQuiz() { $("view").replaceChildren(btn("← All verbs", render)); quiz(VERBS, verbQuiz); }
+function reading() {
+  buttons($("sub"), Object.keys(READING), rlevel, n => { rlevel = n; rindex = 0; render(); });
+  const items = READING[rlevel], w = items[rindex], row = el("div", "", "row fill");
+  const move = d => { rindex = (rindex + d + items.length) % items.length; render(); };
+  row.append(btn("← Back", () => move(-1)), btn("Next →", () => move(1)));
+  $("view").append(el("p", "Read it out loud first, then check yourself.", "mut"), flashcard(w, true), el("div", `${rindex + 1} of ${items.length}`, "mut"), row);
+}
+render();
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js");
+  navigator.serviceWorker.ready.then(() => { const n = document.createElement("p"); n.className = "mut"; n.textContent = "✅ Saved for offline use"; document.querySelector("main").append(n); });
+}
+</script>
+</body>
+</html>
